@@ -126,10 +126,10 @@
           wasm: { trigger: "BuildWebMobile.wasm", remote: "BuildWebMobile.wasm.bin", size: 9857883, raw: 35023039 }
         };
         var MIRRORS = [
-          "Build/",
           "https://cdn.jsdelivr.net/gh/Georgegmj123/stellar-assets@55d45c0aa412/Build/",
           "https://gcore.jsdelivr.net/gh/Georgegmj123/stellar-assets@55d45c0aa412/Build/",
-          "https://fastly.jsdelivr.net/gh/Georgegmj123/stellar-assets@55d45c0aa412/Build/"
+          "https://fastly.jsdelivr.net/gh/Georgegmj123/stellar-assets@55d45c0aa412/Build/",
+          "../Build/"
         ];
         var TOTAL = FILES.data.size + FILES.wasm.size;
         var done = { data: 0, wasm: 0 };

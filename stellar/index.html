@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>星光冲刺 STELLAR DASH</title>
+    <link rel="shortcut icon" href="TemplateData/favicon.ico">
+    <style>
+      :root { color-scheme: dark; }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+        background: #07070a; touch-action: none;
+        -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; color: #e8e2d2; }
+
+      #unity-container { position: fixed; inset: 0; width: 100% !important; height: 100% !important; }
+      #unity-canvas { display: block; width: 100% !important; height: 100% !important; background: #0E0B1E; }
+
+      #boot {
+        position: fixed; inset: 0; z-index: 10;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+        background: radial-gradient(1200px 600px at 50% -10%, rgba(180, 150, 80, .16), transparent 60%), #07070a;
+        transition: opacity .5s ease;
+      }
+      #boot.done { opacity: 0; pointer-events: none; }
+      #boot .mark { font-size: 12px; letter-spacing: .55em; text-transform: uppercase; color: #a08a55; margin-bottom: 16px; }
+      #boot h1 {
+        margin: 0; font-size: clamp(24px, 6vw, 46px); font-weight: 700; letter-spacing: .16em;
+        color: #f0e6cc; font-family: "Songti SC", "Noto Serif SC", Georgia, serif; text-align: center;
+      }
+      #boot .en { margin: 8px 0 0; font-size: clamp(9px, 1.8vw, 12px); letter-spacing: .5em; color: #8d7a55; text-transform: uppercase; }
+      #boot .bar { width: min(360px, 70vw); height: 2px; margin-top: 32px; background: rgba(255, 255, 255, .12); position: relative; overflow: hidden; }
+      #boot .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: linear-gradient(90deg, #8a6f36, #e6c877); transition: width .25s ease; }
+      #boot .meta { margin-top: 14px; font-size: 12px; letter-spacing: .06em; color: #7d7360; font-variant-numeric: tabular-nums; text-align: center; }
+      #boot .hint { margin-top: 8px; font-size: 11px; color: #5b5449; letter-spacing: .04em; text-align: center; max-width: 86vw; line-height: 1.7; }
+      #boot .err { display: none; margin-top: 16px; max-width: min(520px, 86vw); font-size: 12px; line-height: 1.7; color: #d98d8d; text-align: left; white-space: pre-line; }
+      #boot .retry {
+        display: none; margin-top: 18px; padding: 10px 28px; cursor: pointer; background: transparent;
+        border: 1px solid #6d5a34; color: #d9c48d; letter-spacing: .2em; font-size: 12px;
+      }
+      #boot .retry:hover { border-color: #c8a862; color: #f2e2b6; }
+    </style>
+  </head>
+  <body>
+    <audio id="sd-audio-unlock" loop playsinline preload="auto" src="data:audio/wav;base64,UklGRmQBAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="></audio>
+    <script>
+      /* 手机端声音兜底（游戏内已修复音量，这里只负责"能不能出声"）
+         1) iOS / Android 要求用户手势之后才允许 AudioContext 运行：首次点按 / 触摸 / 按键时唤醒；
+         2) iPhone 的静音拨片会让 WebAudio 整个哑掉：用一个几乎无声的循环 audio 把音频会话切到播放通道。 */
+      (function () {
+        var ctxs = [];
+        var OrigAC = window.AudioContext || window.webkitAudioContext;
+        if (OrigAC) {
+          var Wrapped = function () {
+            var c;
+            try { c = Reflect.construct(OrigAC, arguments); }
+            catch (e) { c = new (Function.prototype.bind.apply(OrigAC, [null].concat(Array.prototype.slice.call(arguments))))(); }
+            ctxs.push(c);
+            return c;
+          };
+          Wrapped.prototype = OrigAC.prototype;
+          try { window.AudioContext = Wrapped; } catch (e) {}
+          try { if (window.webkitAudioContext) window.webkitAudioContext = Wrapped; } catch (e) {}
+          window.__sdCtxs = ctxs;
+        }
+
+        var unlockEl = null;
+        function wake() {
+          for (var i = 0; i < ctxs.length; i++) {
+            try { if (ctxs[i].state !== "running") ctxs[i].resume(); } catch (e) {}
+          }
+          if (!unlockEl) unlockEl = document.getElementById("sd-audio-unlock");
+          if (unlockEl && unlockEl.paused) {
+            try {
+              unlockEl.muted = false;
+              unlockEl.volume = 1;
+              var p = unlockEl.play();
+              if (p && p.catch) p.catch(function () {});
+            } catch (e) {}
+          }
+        }
+
+        ["pointerdown", "pointerup", "touchstart", "touchend", "keydown", "click"].forEach(function (t) {
+          document.addEventListener(t, wake, { passive: true, capture: true });
+        });
+        document.addEventListener("visibilitychange", function () { if (!document.hidden) wake(); });
+        window.__sdWakeAudio = wake;
+      })();
+    </script>
+
+    <div id="unity-container">
+      <canvas id="unity-canvas" width="1280" height="720" tabindex="-1"></canvas>
+    </div>
+
+    <div id="boot">
+      <div class="mark">Stellar Dash</div>
+      <h1>星光冲刺</h1>
+      <p class="en">presented by George_gmj</p>
+      <div class="bar"><i id="boot-fill"></i></div>
+      <div class="meta" id="boot-meta">正在连接…</div>
+      <div class="hint" id="boot-hint">首次进入需下载约 18 MB 压缩资源（CDN 加速），之后会秒开</div>
+      <div class="err" id="boot-err"></div>
+      <button class="retry" id="boot-retry" type="button">重新加载</button>
+    </div>
+
+    <script>
+      /* 资源加载适配（三层）
+         1) 大资源（.data 与 .wasm 均已 gzip）放在公开仓库 Georgegmj123/stellar-assets，
+            优先从 jsDelivr 系列 CDN 拉取，全部失败才回落到本站。
+         2) Unity 原始 .wasm 33.5 MB / .data 12.5 MB，站点与仓库上存的是 gzip 副本（9.4 MB / 7.8 MB），
+            这里在 fetch 层透明解压后交回 Unity。
+         3) 跨境链路常见单连接假死：每次读取带 Range 断点续传，12 秒无数据就中断续传；
+            某个源 8 秒还拉不到 300 KB 就自动换源（已下载字节保留）。下完写进 IndexedDB，下次秒开。 */
+      (function () {
+        var origFetch = window.fetch;
+        if (!origFetch) return;
+
+        var FILES = {
+          data: { trigger: "BuildWebMobile.data", remote: "BuildWebMobile.data.bin", size: 7326863, raw: 12152206 },
+          wasm: { trigger: "BuildWebMobile.wasm", remote: "BuildWebMobile.wasm.bin", size: 9857883, raw: 35023039 }
+        };
+        var MIRRORS = [
+          "Build/",
+          "https://cdn.jsdelivr.net/gh/Georgegmj123/stellar-assets@55d45c0aa412/Build/",
+          "https://gcore.jsdelivr.net/gh/Georgegmj123/stellar-assets@55d45c0aa412/Build/",
+          "https://fastly.jsdelivr.net/gh/Georgegmj123/stellar-assets@55d45c0aa412/Build/"
+        ];
+        var TOTAL = FILES.data.size + FILES.wasm.size;
+        var done = { data: 0, wasm: 0 };
+        var active = { data: "", wasm: "" };
+        var IDLE_MS = 12000;
+        var MIN_BYTES = 131072;
+        var MAX_ATTEMPTS = 48;
+        var cache = {};
+
+        function labelOf(base) {
+          if (base.indexOf("cdn.jsdelivr") !== -1) return "jsDelivr";
+          if (base.indexOf("gcore") !== -1) return "GCore";
+          if (base.indexOf("fastly") !== -1) return "Fastly";
+          if (base === "本地缓存") return "本地缓存";
+          return "本站";
+        }
+
+        var DB_NAME = "stellar-cache-v2";
+        try { indexedDB.deleteDatabase("stellar-cache-v1"); } catch (e) {}
+        function idbOpen() {
+          return new Promise(function (res, rej) {
+            if (!window.indexedDB) return rej(new Error("no idb"));
+            var r = indexedDB.open(DB_NAME, 1);
+            r.onupgradeneeded = function () { r.result.createObjectStore("files"); };
+            r.onsuccess = function () { res(r.result); };
+            r.onerror = function () { rej(r.error); };
+          });
+        }
+        function idbGet(key) {
+          return idbOpen().then(function (db) {
+            return new Promise(function (res, rej) {
+              var g = db.transaction("files", "readonly").objectStore("files").get(key);
+              g.onsuccess = function () { res(g.result); };
+              g.onerror = function () { rej(g.error); };
+            });
+          });
+        }
+        function idbPut(key, value) {
+          return idbOpen().then(function (db) {
+            return new Promise(function (res, rej) {
+              var tx = db.transaction("files", "readwrite");
+              tx.objectStore("files").put(value, key);
+              tx.oncomplete = function () { res(true); };
+              tx.onerror = function () { rej(tx.error); };
+            });
+          });
+        }
+
+        window.__dl = {
+          total: TOTAL,
+          loaded: function () { return done.data + done.wasm; },
+          phase: function () {
+            if (done.data >= FILES.data.size && done.wasm >= FILES.wasm.size) return "正在启动引擎";
+            if (done.data < FILES.data.size && done.wasm < FILES.wasm.size) return "正在下载资源";
+            return done.data < FILES.data.size ? "正在下载场景资源" : "正在下载核心引擎";
+          },
+          mirror: function () { return active.data || active.wasm || ""; }
+        };
+
+        function notify() {
+          if (window.__onDownload) {
+            try { window.__onDownload(done.data + done.wasm, TOTAL); } catch (e) {}
+          }
+        }
+
+        function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+        function download(key) {
+          if (cache[key]) return cache[key];
+          var f = FILES[key];
+          var total = f.size;
+
+          var p = (async function () {
+            try {
+              var hit = await idbGet(key + ":" + total);
+              if (hit && hit.byteLength === total) {
+                active[key] = "本地缓存";
+                done[key] = total;
+                notify();
+                return new Uint8Array(hit);
+              }
+            } catch (e) {}
+
+            var buf = new Uint8Array(total);
+            var got = 0;
+            var srcIdx = 0;
+            var attempts = 0;
+            var dead = {};
+            var altUsed = {};
+
+            function pick() {
+              for (var i = 0; i < MIRRORS.length; i++) {
+                var idx = (srcIdx + i) % MIRRORS.length;
+                if (!dead[MIRRORS[idx]]) { srcIdx = idx; return MIRRORS[idx]; }
+              }
+              dead = {};
+              return MIRRORS[srcIdx % MIRRORS.length];
+            }
+
+            notify();
+            while (got < total) {
+              if (attempts++ > MAX_ATTEMPTS) throw new Error("下载多次中断，请点击刷新重试");
+              var base = pick();
+              var url = base + f.remote;
+              active[key] = labelOf(base);
+              notify();
+
+              var ctrl = new AbortController();
+              var timer = null;
+              var gotAtStart = got;
+              var arm = function () {
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, IDLE_MS);
+              };
+              var clean = function () { if (timer) { clearTimeout(timer); timer = null; } };
+
+              try {
+                arm();
+                var headers = {};
+                if (got > 0) headers.Range = "bytes=" + got + "-";
+                var res = await origFetch(url, {
+                  headers: headers,
+                  signal: ctrl.signal,
+                  cache: "no-store",
+                  mode: "cors",
+                  credentials: "omit"
+                });
+
+                if (res.status === 200) {
+                  if (got > 0) {
+                    if (altUsed[base]) { dead[base] = true; throw new Error("该源不支持断点续传"); }
+                    altUsed[base] = true;
+                    got = 0;
+                    gotAtStart = 0;
+                  }
+                } else if (res.status !== 206) {
+                  dead[base] = true;
+                  throw new Error("HTTP " + res.status + " · " + labelOf(base));
+                }
+
+                if (!res.body || !res.body.getReader) { dead[base] = true; throw new Error("无数据流"); }
+
+                var reader = res.body.getReader();
+                var srcStart = Date.now();
+                while (true) {
+                  var step = await reader.read();
+                  if (step.done) break;
+                  arm();
+                  var chunk = step.value;
+                  var room = total - got;
+                  if (chunk.length > room) chunk = chunk.subarray(0, room);
+                  buf.set(chunk, got);
+                  got += chunk.length;
+                  done[key] = got;
+                  notify();
+                  if (got >= total) break;
+                  if (Date.now() - srcStart > 8000 && (got - gotAtStart) < 307200) {
+                    dead[base] = true;
+                    try { ctrl.abort(); } catch (e) {}
+                    break;
+                  }
+                }
+                clean();
+                if (got >= total) break;
+
+                if (got - gotAtStart < MIN_BYTES) { dead[base] = true; srcIdx++; }
+                await sleep(400);
+              } catch (e) {
+                clean();
+                try { ctrl.abort(); } catch (x) {}
+                window.__dl.retryNote = "线路抖动，正在第 " + attempts + " 次重试…";
+                window.__dl.retryAt = Date.now();
+                if (got - gotAtStart < MIN_BYTES) { dead[base] = true; srcIdx++; }
+                await sleep(400 + Math.min(attempts * 250, 1500));
+              }
+            }
+
+            done[key] = total;
+            notify();
+            idbPut(key + ":" + total, buf.buffer).catch(function () {});
+            return buf;
+          })();
+
+          cache[key] = p;
+          return p;
+        }
+
+        function getBuf(key) {
+          if (!cache[key]) return download(key);
+          return cache[key].catch(function () {
+            delete cache[key];
+            return download(key);
+          });
+        }
+
+        /* .data 与 .wasm 并行拉取，节省一半等待时间 */
+        setTimeout(function () {
+          if (cache.wasm) return;
+          download("wasm").catch(function () {});
+        }, 250);
+
+        window.fetch = function (input, init) {
+          var url = typeof input === "string" ? input : (input && input.url) || "";
+          var method = (init && init.method) || "GET";
+          if (method !== "GET") return origFetch.apply(this, arguments);
+
+          var isWasm = url.indexOf(FILES.wasm.trigger) !== -1 && url.indexOf(".bin") === -1;
+          var isData = url.indexOf(FILES.data.trigger) !== -1;
+          if (!isWasm && !isData) return origFetch.apply(this, arguments);
+
+          if (isWasm) {
+            return getBuf("wasm").then(function (buf) {
+              if (typeof DecompressionStream === "undefined") {
+                return new Response(buf, { status: 200, headers: { "Content-Type": "application/wasm" } });
+              }
+              var stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+              return new Response(stream, {
+                status: 200,
+                headers: { "Content-Type": "application/wasm" }
+              });
+            });
+          }
+
+          return getBuf("data").then(function (buf) {
+            if (typeof DecompressionStream === "undefined") {
+              return new Response(buf, { status: 200, headers: { "Content-Type": "application/octet-stream" } });
+            }
+            var stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+            return new Response(stream, {
+              status: 200,
+              headers: { "Content-Type": "application/octet-stream" }
+            });
+          });
+        };
+      })();
+    </script>
+
+    <script>
+      var canvas = document.querySelector("#unity-canvas");
+      var bootEl = document.getElementById("boot");
+      var fillEl = document.getElementById("boot-fill");
+      var metaEl = document.getElementById("boot-meta");
+      var hintEl = document.getElementById("boot-hint");
+      var errEl = document.getElementById("boot-err");
+      var retryEl = document.getElementById("boot-retry");
+
+      var TOTAL_MB = window.__dl.total / 1048576;
+      var lastBytes = 0;
+      var lastAt = Date.now();
+      var errs = [];
+      var engineStartAt = 0;
+      var stageTimer = null;
+
+      /* 记录浏览器报错，出错时一并显示，方便定位 */
+      (function () {
+        var ce = console.error.bind(console);
+        console.error = function () {
+          try {
+            var s = Array.prototype.slice.call(arguments).map(function (a) {
+              return (a && a.stack) ? a.stack.split("\n")[0] : String(a);
+            }).join(" ");
+            errs.push(s.slice(0, 220));
+            if (errs.length > 6) errs.shift();
+          } catch (e) {}
+          ce.apply(null, arguments);
+        };
+        window.addEventListener("error", function (e) {
+          try { errs.push(("ERR " + (e.message || "")).slice(0, 220)); if (errs.length > 6) errs.shift(); } catch (x) {}
+        });
+        window.addEventListener("unhandledrejection", function (e) {
+          try { errs.push(("REJ " + ((e.reason && e.reason.message) || e.reason || "")).slice(0, 220)); if (errs.length > 6) errs.shift(); } catch (x) {}
+        });
+      })();
+
+      function showError(msg) {
+        window.__unityError = String(msg);
+        errEl.style.display = "block";
+        errEl.textContent = "载入失败：" + msg;
+        if (errs.length) errEl.textContent += "\n\n最近的报错：\n" + errs.slice(-3).join("\n");
+        retryEl.style.display = "inline-block";
+        metaEl.textContent = "已停止";
+        if (stageTimer) { clearInterval(stageTimer); stageTimer = null; }
+      }
+      retryEl.addEventListener("click", function () { location.reload(); });
+
+      window.__onDownload = function (loaded, total) {
+        var pct = Math.min(100, loaded / total * 100);
+        fillEl.style.width = pct.toFixed(1) + "%";
+
+        var now = Date.now();
+        var dt = (now - lastAt) / 1000;
+        var speedTxt = "";
+        if (dt > 0.6) {
+          var mbps = (loaded - lastBytes) / 1048576 / dt;
+          if (mbps > 0.05) speedTxt = " · " + mbps.toFixed(1) + " MB/s";
+          lastBytes = loaded;
+          lastAt = now;
+        }
+        var mirror = window.__dl.mirror();
+        var note = "";
+        if (window.__dl.retryAt && now - window.__dl.retryAt < 4000) note = " · " + (window.__dl.retryNote || "重试中…");
+        metaEl.textContent = pct.toFixed(0) + "% · " + (loaded / 1048576).toFixed(1) + " / " + TOTAL_MB.toFixed(1) + " MB" +
+          speedTxt + (mirror ? " · " + mirror : "") + note + " · " + window.__dl.phase();
+
+        if (pct >= 100) startEngineStage();
+      };
+
+      /* 资源下完之后进入"解压 + 编译引擎"阶段：这一步在手机上可能要几十秒，期间给出秒数，避免看起来像卡死 */
+      function startEngineStage() {
+        if (engineStartAt) return;
+        engineStartAt = Date.now();
+        hintEl.textContent = "正在解压并编译引擎，手机上首次进入通常需要 20~60 秒，请保持页面在前台";
+        stageTimer = setInterval(function () {
+          if (window.__unityReady) { clearInterval(stageTimer); stageTimer = null; return; }
+          var s = Math.round((Date.now() - engineStartAt) / 1000);
+          metaEl.textContent = "100% · 正在解压并编译引擎…已等待 " + s + " 秒";
+          if (s > 150) {
+            clearInterval(stageTimer); stageTimer = null;
+            showError("引擎启动超时（" + s + " 秒）。可能是设备内存不足或浏览器限制，请点“重新加载”；若反复出现，把本页截图发给作者。");
+          }
+        }, 1000);
+      }
+
+      function unityShowBanner(msg, type) {
+        if (type === "error") showError(msg);
+      }
+
+      var buildUrl = "Build";
+      var BUILD_TAG = "?v=4";
+      var loaderUrl = buildUrl + "/BuildWebMobile.loader.js" + BUILD_TAG;
+      var config = {
+        arguments: [],
+        dataUrl: buildUrl + "/BuildWebMobile.data",
+        frameworkUrl: buildUrl + "/BuildWebMobile.framework.js" + BUILD_TAG,
+        codeUrl: buildUrl + "/BuildWebMobile.wasm",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "George_gmj",
+        productName: "星光冲刺",
+        productVersion: "1.2.0",
+        showBanner: unityShowBanner,
+      };
+
+      var slowTimer = setTimeout(function () {
+        hintEl.textContent = "线路较差时进度会走走停停，程序会自动续传并切换线路，请不要关闭页面";
+      }, 25000);
+
+      var script = document.createElement("script");
+      script.src = loaderUrl;
+      script.onload = function () {
+        createUnityInstance(canvas, config, function (p) {
+          if (p >= 1) return;
+          if (stageTimer) { clearInterval(stageTimer); stageTimer = null; }
+          var cur = parseFloat(fillEl.style.width) || 0;
+          var uniPct = 92 + p * 8;
+          if (uniPct > cur) {
+            fillEl.style.width = uniPct.toFixed(1) + "%";
+            metaEl.textContent = "正在启动引擎 " + (p * 100).toFixed(0) + "%";
+          }
+        }).then(function () {
+          clearTimeout(slowTimer);
+          if (stageTimer) { clearInterval(stageTimer); stageTimer = null; }
+          window.__unityReady = true;
+          fillEl.style.width = "100%";
+          bootEl.classList.add("done");
+          setTimeout(function () { bootEl.style.display = "none"; }, 600);
+          /* 引擎起来后再唤醒一次音频（此时页面已有点击激活） */
+          if (window.__sdWakeAudio) { try { window.__sdWakeAudio(); } catch (e) {} }
+          setTimeout(function () { if (window.__sdWakeAudio) { try { window.__sdWakeAudio(); } catch (e) {} } }, 800);
+        }).catch(function (message) {
+          clearTimeout(slowTimer);
+          showError(message);
+        });
+      };
+      script.onerror = function () { showError("无法获取 loader 脚本"); };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>

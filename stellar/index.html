@@ -124,13 +124,13 @@
         if (!origFetch) return;
 
         var FILES = {
-          data: { trigger: "BuildWebMobile.data", remote: "BuildWebMobile.data.bin", size: 7327334, raw: 12153571 },
-          wasm: { trigger: "BuildWebMobile.wasm", remote: "BuildWebMobile.wasm.bin", size: 9859863, raw: 35031594 }
+          data: { trigger: "BuildWebMobile.data", remote: "BuildWebMobile.data.bin", size: 7261851, raw: 12155063 },
+          wasm: { trigger: "BuildWebMobile.wasm", remote: "BuildWebMobile.wasm.bin", size: 9588798, raw: 35033968 }
         };
         var MIRRORS = [
-          "https://cdn.jsdelivr.net/gh/Georgegmj123/stellar-assets@334a2df38cc7/Build/",
-          "https://gcore.jsdelivr.net/gh/Georgegmj123/stellar-assets@334a2df38cc7/Build/",
-          "https://fastly.jsdelivr.net/gh/Georgegmj123/stellar-assets@334a2df38cc7/Build/",
+          "https://cdn.jsdelivr.net/gh/Georgegmj123/stellar-assets@5073b98af9aa/Build/",
+          "https://gcore.jsdelivr.net/gh/Georgegmj123/stellar-assets@5073b98af9aa/Build/",
+          "https://fastly.jsdelivr.net/gh/Georgegmj123/stellar-assets@5073b98af9aa/Build/",
           "../Build/"
         ];
         var TOTAL = FILES.data.size + FILES.wasm.size;
@@ -460,7 +460,7 @@
       }
 
       var buildUrl = "Build";
-      var BUILD_TAG = "?v=5";
+      var BUILD_TAG = "?v=6";
       var loaderUrl = buildUrl + "/BuildWebMobile.loader.js" + BUILD_TAG;
       var config = {
         arguments: [],
